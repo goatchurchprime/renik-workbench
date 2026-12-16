@@ -1,4 +1,5 @@
 /.godot/
 /.addons/
-/addons/
+/addons/*
+!/addons/renik/
 *.xrhlog

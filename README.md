@@ -1,14 +1,25 @@
 # RenIK Workbench
 
-Use Godot 4.7 (tested with 4.7.2), Git and the .NET 8 SDK. From this directory run
+Open `project.godot` in Godot 4.7 and press F5. The solver is included in [addons/renik](addons/renik). No dependency install or editor plugin is needed to run the workbench. Tested with Godot 4.7.2.
 
-```sh
-dotnet tool restore
-dotnet tool run godotenv addons install
-godot4 --editor --path .
+## Install the solver in another Godot project
+
+Add this entry inside the consumer's `addons` object in `addons.jsonc`. Replace the placeholder with the full Git commit ID of the workbench revision you tested. Run `dotnet tool run godotenv addons install` in that consumer project.
+
+```json
+"renik": {
+  "url": "https://github.com/goatchurchprime/renik-workbench.git",
+  "source": "remote",
+  "checkout": "<full-workbench-commit-id>",
+  "subfolder": "addons/renik"
+}
 ```
 
-Open `project.godot` and press F5. GodotEnv installs the pinned GDScript branch revision from the root of [RenIK](https://github.com/V-Sekai/renik/tree/9d6cbc9c1ea55f4b13e42fad3b4514a4ddc3266f) into `addons/renik`. No editor plugin needs enabling. The upstream Godette example comes with the dependency and is unused. Change the checkout in `addons.jsonc` to evaluate another revision. The workbench reads placement state and uses the modifier methods of this revision directly, so rerun the checks after upgrades.
+The installed directory is `res://addons/renik`. It contains only the solver scripts, Godot UIDs and licence. The host provides the skeleton and tracking targets. Install only one copy of RenIK because the scripts register global Godot classes.
+
+## Solver provenance
+
+The initial snapshot comes from [V-Sekai/renik at 9d6cbc9](https://github.com/V-Sekai/renik/tree/9d6cbc9c1ea55f4b13e42fad3b4514a4ddc3266f) on the `gdscript` branch. The five scripts and their UIDs are unchanged. The upstream example rig and sample models are omitted. Test changes here before updating the consumer's commit pin.
 
 ## Review motion
 
@@ -21,7 +32,7 @@ Open `project.godot` and press F5. GodotEnv installs the pinned GDScript branch 
 
 ## Checks
 
-After installing the dependency, run
+From the workbench directory run
 
 ```sh
 godot4 --headless --import
@@ -35,4 +46,4 @@ The last command requires local captures. Checks exercise both rigs, seek repeat
 
 - [Test-Kun by Kana Fuyuko](https://github.com/GodotVR/godot_openxr_vendors/tree/5dcf6e9d409692b1d3b62cab5621998e7251c06f/samples/body-tracking-sample/assets/test_kun) is public domain per the included Thank You.txt. The unused thumbnail was omitted.
 - [TaliVali by Mero and Talii](https://featherpile.awawi.nexus/talivali/) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Avali species by Cutesune/RyuujinZERO. The GLB is adapted from the v1 r5 VRChat package's Tavali rigg v4 FBX and base colour maps. Changes include doubled scale, baked object transforms, reduced textures, simplified materials, four weights per vertex and removal of facial morphs and the eye glass overlay. Retain this credit and licence link when sharing.
-- RenIK is a separate MIT-licensed dependency. See its LICENSE.txt and the separate sample model notice in the installed addon.
+- RenIK is distributed under the [MIT licence](addons/renik/LICENSE.txt). Keep the included copyright and permission notice with the solver.
