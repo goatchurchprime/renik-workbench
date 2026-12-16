@@ -325,7 +325,7 @@ func interpolate_transforms (p_fraction: float) -> void:
 		interpolated_left_foot = prev_left_foot.interpolate_with(target_left_foot, p_fraction)
 		if foot_left_target_spatial != null:
 			foot_left_target_spatial.global_transform = interpolated_left_foot
-	if enable_left_foot_placement and target_foot_is_valid:
+	if enable_right_foot_placement and target_foot_is_valid:
 		interpolated_right_foot = prev_right_foot.interpolate_with(target_right_foot, p_fraction)
 		if foot_right_target_spatial != null:
 			foot_right_target_spatial.global_transform = interpolated_right_foot
