@@ -8,6 +8,11 @@ var selector=OptionButton.new()
 var spring_switch=CheckButton.new()
 var picker=FileDialog.new()
 var demo=true
+var ground=StaticBody3D.new()
+var ankle_buttons=[]
+var ankle_baselines=[null,null]
+var refresh_pose=false
+var current_row=[]
 
 
 const Placement = preload("addons/renik/renik_placement.gd")
@@ -34,7 +39,7 @@ const TUNING = [
 	["Crouch ratio","crouch_ratio",0.1,0.8,0.01],
 	["Hunch ratio","hunch_ratio",0.15,1.0,0.01],
 	["Hip follows head","hip_follow_head_influence",0,1,0.01],
-	["Floor offset","floor_offset",0,0.25,0.005],
+	["Floor height (m)","floor_height",-0.15,0.45,0.005],
 	["Lift height","lift_vertical",0,0.25,0.005],
 	["Apex height","apex_vertical",0,0.25,0.005],
 	["Contact ease","contact_point_ease",0,1,0.01],
@@ -183,6 +188,9 @@ func _october(path):
 				if not frame.has_all(["time","head","left","right"]): continue
 				var row = []
 				for k in order: row.append(frame[k])
+				# Keep missing samples explicit so each ankle can fall back separately.
+				row.append(frame.get("left_ankle"))
+				row.append(frame.get("right_ankle"))
 				frames.append([frame.time,row])
 	return frames
 
@@ -200,7 +208,9 @@ func _run():
 		return
 	_reset()
 	for k in TUNING:
-		var v=place.get(k[1]) if k[1] in place else place.forward_gait.get(k[1])
+		var v=0.0
+		if k[1]!="floor_height":
+			v=place.get(k[1]) if k[1] in place else place.forward_gait.get(k[1])
 		defaults[k[1]]=rad_to_deg(v) if k[1]=="rotation_threshold" else v
 	values=defaults.duplicate()
 	for gait in [place.forward_gait,place.sideways_gait,place.backward_gait]:
@@ -298,15 +308,14 @@ func _switch_avatar(index):
 	selected=index
 	selector.select(index)
 	_load_rig()
-	values.erase("floor_offset")
 	_reset()
-	defaults.floor_offset=foot_y/place.left_leg_length
-	values.floor_offset=defaults.floor_offset
-	knobs[6].value=values.floor_offset
 	dirty=true
 
 func _tune(key,value):
-	if key in place:
+	if key=="floor_height":
+		ground.position.y=value
+		ground.force_update_transform()
+	elif key in place:
 		place.set(key,deg_to_rad(value) if key=="rotation_threshold" else value)
 	else:
 		var gaits=[place.forward_gait,place.sideways_gait,place.backward_gait]
@@ -330,7 +339,7 @@ func _reset():
 	at=-1
 
 func _sample(i):
-	if mode==0: return walk[i][1].slice(0,3)
+	if mode==0: return walk[i][1]
 	if mode>=3:
 		var row=[]
 		for k in [6,22,49]:
@@ -375,6 +384,15 @@ func _desktop_targets(origin,facing,swing,bob):
 		row.append(Transform3D(grip,body+facing*pos))
 	return row
 
+func _ankle_goal(sample,side):
+	# October starts standing. Preserve measured lift relative to that stance
+	# while placing each avatar's ankle at its own height above the floor.
+	var tr:Transform3D=sample
+	tr.origin*=scale_factor
+	tr.origin.y+=ground.position.y+foot_y-ankle_baselines[side]*scale_factor
+	tr.basis*=_rest(NAMES[side+3]).basis
+	return tr
+
 func _advance(row,dt,t,record=true):
 	sk.reset_bone_poses()
 	for i in 3:
@@ -382,11 +400,20 @@ func _advance(row,dt,t,record=true):
 		tr.origin*=scale_factor
 		if mode<3: tr.basis*=offsets[i]
 		targets[i].global_transform=tr
+	var tracked=[false,false]
+	for side in 2:
+		var id=side+3
+		tracked[side]=mode==0 and not demo and row[id]!=null and ankle_buttons[side].button_pressed
+		if tracked[side]:
+			targets[id].global_transform=_ankle_goal(row[id],side)
+	place.enable_left_foot_placement=not tracked[0]
+	place.enable_right_foot_placement=not tracked[1]
 	place.update_placement(dt)
 	place.interpolate_transforms(1.0)
 	for child in sk.get_children():
 		if child is SkeletonModifier3D: child._process_modification()
 	if not record: return
+	current_row=row
 	var goals=[]
 	var actual=[]
 	for i in 6:
@@ -397,10 +424,10 @@ func _advance(row,dt,t,record=true):
 	var anchors=[place.left_stand,place.right_stand]
 	var grounds=[place.left_ground,place.right_ground]
 	for i in 2:
-		var contact=grounds[i]!=null and (state==1 or (state in [2,3,5] and phases[i] in [0,5]))
+		var contact=not tracked[i] and grounds[i]!=null and (state==1 or (state in [2,3,5] and phases[i] in [0,5]))
 		if contact and not planted[i]: prints.append([t,anchors[i],i])
 		planted[i]=contact
-	trace.append([t,goals,actual,phases,planted.duplicate()])
+	trace.append([t,goals,actual,phases,planted.duplicate(),tracked])
 	while trace.size()>1 and trace[0][0]<t-1.25: trace.pop_front()
 	while prints.size() and prints[0][0]<t-5: prints.pop_front()
 
@@ -443,7 +470,6 @@ func _material():
 	return mat
 
 func _environment():
-	var ground=StaticBody3D.new()
 	var col=CollisionShape3D.new()
 	col.shape=WorldBoundaryShape3D.new()
 	ground.add_child(col)
@@ -492,7 +518,7 @@ func _ring(p,r,c,axis,up):
 
 func _foot(tr,c):
 	var p=tr.origin
-	p.y=0.006
+	p.y=ground.position.y+0.006
 	var z=tr.basis.z.slide(Vector3.UP).normalized()
 	if z.is_zero_approx(): z=Vector3.FORWARD
 	var x=z.cross(Vector3.UP)
@@ -504,6 +530,10 @@ func _foot(tr,c):
 
 func _on(key):
 	return layers[key].button_pressed if layers.has(key) else key!="Bones"
+
+func _goal_color(i,frame):
+	if i in [3,4]: return BLUE if frame[5][i-3] else GOLD
+	return BLUE if i<3 and (mode>=3 or (mode==0 and not demo)) else GOLD
 
 func _display():
 	var frame=trace.back()
@@ -521,7 +551,7 @@ func _display():
 	var actual=frame[2]
 	var focus=goals[0].lerp(goals[3].lerp(goals[4],0.5),0.33)
 	focus.y=0.92 if mode<5 else 0.53
-	grid_node.position=Vector3(roundf(focus.x),0,roundf(focus.z))
+	grid_node.position=Vector3(roundf(focus.x),ground.position.y,roundf(focus.z))
 	camera.size=zoom
 	camera.position=focus+Vector3(sin(angle)*cos(tilt),sin(tilt),-cos(angle)*cos(tilt))*5
 	camera.look_at(focus)
@@ -534,7 +564,7 @@ func _display():
 	if _on("Trails"):
 		for k in range(1,trace.size()):
 			for i in 6:
-				_line(trace[k-1][1][i],trace[k][1][i],Color("28374a").lerp(BLUE if i<3 and (mode>=3 or (mode==0 and not demo)) else GOLD,float(k)/trace.size()))
+				_line(trace[k-1][1][i],trace[k][1][i],Color("28374a").lerp(_goal_color(i,trace[k]),float(k)/trace.size()))
 	if _on("Plants"):
 		for entry in prints:
 			_foot(entry[1],Color("304459").lerp(AQUA if entry[2]==0 else PINK,1.0-(frame[0]-entry[0])/5.0))
@@ -545,7 +575,7 @@ func _display():
 			_line(sk.global_transform*sk.get_bone_global_pose(i).origin,sk.global_transform*sk.get_bone_global_pose(avatar.parents[i]).origin,WHITE)
 	for i in 6:
 		if _on("Targets"):
-			var c=BLUE if i<3 and (mode>=3 or (mode==0 and not demo)) else GOLD
+			var c=_goal_color(i,frame)
 			_ring(goals[i],.037,c,x,y)
 			_line(goals[i]-.02*x,goals[i]+.02*x,c)
 			_line(goals[i]-.02*y,goals[i]+.02*y,c)
@@ -557,9 +587,11 @@ func _display():
 	var state=absi(place.walk_state)
 	var phases=["—","—"]
 	for i in 2:
-		if state in [2,3,5]: phases[i]=PHASES[frame[3][i]]
+		if frame[5][i]: phases[i]="SlimeVR"
+		elif state in [2,3,5]: phases[i]=PHASES[frame[3][i]]
 		elif planted[i]: phases[i]="Planted"
-	status.text="%s%s     %s\nL   %s     /     R   %s\nWrist error    %.1f   ·   %.1f cm\nAnkle error   %.1f   ·   %.1f cm" % [MODES[state],"  ↗" if place.walk_state<0 else "",("%02d%%"%roundi(place.step_progress*100)) if state in [2,3,5] else "",phases[0],phases[1],goals[1].distance_to(actual[1])*100,goals[2].distance_to(actual[2])*100,goals[3].distance_to(actual[3])*100,goals[4].distance_to(actual[4])*100]
+	var both=frame[5][0] and frame[5][1]
+	status.text="%s%s     %s\nL   %s     /     R   %s\nWrist error    %.1f   ·   %.1f cm\nAnkle error   %.1f   ·   %.1f cm" % ["Tracked feet" if both else MODES[state],"  ↗" if not both and place.walk_state<0 else "",("%02d%%"%roundi(place.step_progress*100)) if not both and state in [2,3,5] else "",phases[0],phases[1],goals[1].distance_to(actual[1])*100,goals[2].distance_to(actual[2])*100,goals[3].distance_to(actual[3])*100,goals[4].distance_to(actual[4])*100]
 	timeline.set_value_no_signal(now)
 	time_label.text="%.2f s   /   %.2f s"%[now,stop] if mode<3 else "Held pose"
 	play.text="Pause" if running else "Play"
@@ -636,6 +668,12 @@ func _steering_ui(ui):
 func _ui():
 	var ui=CanvasLayer.new()
 	root.add_child(ui)
+	# Godot sends the whole drag to the control where it started, including
+	# when the cursor leaves a slider or the embedded game is scaled.
+	var orbit_surface=Control.new()
+	ui.add_child(orbit_surface)
+	orbit_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	orbit_surface.gui_input.connect(_input_event)
 	var panel=ColorRect.new()
 	panel.color=Color("192d41")
 	ui.add_child(panel)
@@ -677,10 +715,18 @@ func _ui():
 		knob.value_changed.connect(func(v):
 			reading.text="%.3f"%v
 			values[k[1]]=v
-			if mode==1 and running: _tune(k[1],v)
+			if k[1]=="floor_height":
+				_tune(k[1],v)
+				if not running and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+					dirty=true
+				else:
+					refresh_pose=true
+			elif mode==1 and running: _tune(k[1],v)
 			elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): dirty=true)
 		knob.drag_ended.connect(func(changed):
-			if changed and (mode!=1 or not running): dirty=true)
+			# On release, rebuild a paused pose at the chosen height so
+			# a large floor jump cannot leave a half-finished step frozen.
+			if changed and (not running or (mode!=1 and k[1]!="floor_height")): dirty=true)
 		knob.set_value_no_signal(values[k[1]])
 		reading.text="%.3f"%values[k[1]]
 	_steering_ui(ui)
@@ -702,6 +748,13 @@ func _ui():
 		_button(source,pair[0],func():
 			angle=maxf(pair[1],0)
 			tilt=1.53 if pair[1]<0 else 0.12)
+	for side in 2:
+		var toggle=CheckBox.new()
+		toggle.text=["SlimeVR L","SlimeVR R"][side]
+		toggle.tooltip_text="Use the recorded ankle when available. Missing samples use RenIK."
+		toggle.toggled.connect(func(_on): refresh_pose=true)
+		source.add_child(toggle)
+		ankle_buttons.append(toggle)
 	var checks=_bar(top)
 	for name in ["Mesh","Bones","Targets","Plants","Trails","Errors"]:
 		var c=CheckButton.new()
@@ -758,11 +811,12 @@ func _ui():
 		running=false
 		paused_at=v)
 	_label(bottom,"Drag to orbit    ·    Wheel to zoom    ·    Space to pause    ·    ← → step    ·    Walking controls update as you drag",Color("a2bbce"),14)
-	root.window_input.connect(_input_event)
 
 func _select(n):
 	menu.select(n)
 	mode=n
+	for side in 2:
+		ankle_buttons[side].visible=mode==0 and not demo and ankle_baselines[side]!=null
 	steering_panel.visible=mode==1
 	drive_samples.clear()
 	start=0.0
@@ -785,7 +839,7 @@ func _step(direction):
 	running=false
 	paused_at=clampf(times[clampi(at+direction,0,times.size()-1)] if mode==0 else now+direction/60.0,start,stop)
 
-func _input_event(e):
+func _unhandled_key_input(e):
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_SPACE and mode<3:
 			running=not running
@@ -793,14 +847,22 @@ func _input_event(e):
 		if e.keycode in [KEY_LEFT,KEY_RIGHT]:
 			_step(1 if e.keycode==KEY_RIGHT else -1)
 			root.set_input_as_handled()
-	if e is InputEventMouse and mode==1 and steering_panel.get_global_rect().has_point(e.position): return
-	if e is InputEventMouse and e.position.x<root.get_visible_rect().size.x-330 and e.position.y>110 and e.position.y<root.get_visible_rect().size.y-115 and root.gui_get_drag_data()==null:
-		if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
-			angle+=e.relative.x*0.008
-			tilt=clampf(tilt+e.relative.y*0.008,-0.3,1.555)
-		if e is InputEventMouseButton and e.pressed:
-			if e.button_index==MOUSE_BUTTON_WHEEL_UP: zoom=maxf(0.55,zoom*0.9)
-			if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: zoom=minf(6,zoom/0.9)
+
+func _input_event(e):
+	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
+		angle+=e.relative.x*0.008
+		tilt=clampf(tilt+e.relative.y*0.008,-0.3,1.555)
+	if e is InputEventMouseButton and e.pressed:
+		if e.button_index==MOUSE_BUTTON_WHEEL_UP: zoom=maxf(0.55,zoom*0.9)
+		if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: zoom=minf(6,zoom/0.9)
+
+func _refresh_current_pose():
+	# Reuse the current input without advancing replay or steering.
+	if trace.is_empty(): return
+	var stamp=trace.pop_back()[0]
+	spring_t=-1.0
+	_advance(current_row,1.0/60,stamp)
+	_display()
 
 func _process(delta):
 	if not ready_to_step: return
@@ -809,6 +871,7 @@ func _process(delta):
 		paused_at=-1
 		_seek(requested)
 	elif dirty: _seek(now)
+	elif refresh_pose and not running: _refresh_current_pose()
 	elif running:
 		var t=now+minf(delta,0.1)*rate
 		if mode==1 and t>stop:
@@ -816,7 +879,7 @@ func _process(delta):
 			timeline.max_value=stop
 		_seek(t if t<=stop else start)
 	elif paused_at<0: _display()
-	return
+	refresh_pose=false
 
 
 func _demo():
@@ -843,6 +906,13 @@ func _open_file(path):
 		for frame in frames:
 			if stamps.size() and frame[0]<=stamps[-1]: return _invalid_file()
 			stamps.append(frame[0])
+		ankle_baselines=[null,null]
+		for side in 2:
+			ankle_buttons[side].button_pressed=false
+			for frame in frames:
+				if frame[1][side+3]!=null:
+					ankle_baselines[side]=frame[1][side+3].origin.y
+					break
 		walk=frames
 		times=stamps
 		demo=false
@@ -881,7 +951,86 @@ func _skin_error():
 		worst=maxf(worst,skin.distance_to(solved))
 	return worst
 
+func _check_foot_flags():
+	# Exercise both mixed cases even when no recording is supplied.
+	var placement=Placement.new()
+	placement.target_foot_is_valid=true
+	placement.target_left_foot.origin.x=1.0
+	placement.target_right_foot.origin.x=2.0
+	for left in [false,true]:
+		for right in [false,true]:
+			placement.enable_left_foot_placement=left
+			placement.enable_right_foot_placement=right
+			placement.interpolated_left_foot=Transform3D.IDENTITY
+			placement.interpolated_right_foot=Transform3D.IDENTITY
+			placement.interpolate_transforms(1.0)
+			if placement.interpolated_left_foot.origin.x!=(1.0 if left else 0.0) or placement.interpolated_right_foot.origin.x!=(2.0 if right else 0.0):
+				placement.free()
+				return false
+	placement.free()
+	return true
+
+func _check_floor():
+	_select(1)
+	var speed=steering[0]
+	steering[0]=0.0
+	_seek(1.5)
+	var head=targets[0].global_position
+	var ankle=targets[3].global_position.y
+	var knee=sk.find_bone("LeftLowerLeg")
+	var before=sk.get_bone_pose_rotation(knee)
+	running=false
+	knobs[6].value=0.2
+	_seek(now)
+	assert(is_equal_approx(grid_node.position.y,0.2))
+	assert(head.is_equal_approx(targets[0].global_position))
+	assert(absf(targets[3].global_position.y-ankle-0.2)<0.01)
+	assert(before.angle_to(sk.get_bone_pose_rotation(knee))>0.2)
+	knobs[6].value=0.0
+	steering[0]=speed
+	print("Raised floor by 20 cm with fixed head and bending knee")
+	return true
+
+func _check_walk():
+	var worst=0.0
+	var counts=[0,0,0,0]
+	var switches=[0,1,3,2,0,2,3,1]
+	var peak_error=[0.0,0.0,0.0,0.0]
+	for i in walk.size():
+		# Switch one side at a time without resetting placement or seeking back.
+		var mask=switches[floori(i/90.0)%switches.size()]
+		for side in 2:
+			ankle_buttons[side].button_pressed=bool(mask & (1<<side))
+		var frame=walk[i]
+		_seek(frame[0])
+		var active=0
+		for side in 2:
+			var id=3+side
+			var sample=frame[1][id]
+			var tracked=bool(mask & (1<<side)) and sample!=null
+			var expected=[place.target_left_foot,place.target_right_foot][side]
+			if tracked:
+				active|=1<<side
+				expected=_ankle_goal(sample,side)
+				assert(not planted[side])
+			var actual=targets[id].global_transform
+			assert(actual.origin.distance_to(expected.origin)<0.0001)
+			assert(actual.basis.get_rotation_quaternion().angle_to(expected.basis.get_rotation_quaternion())<0.002)
+		counts[active]+=1
+		for id in [3,4]:
+			peak_error[active]=maxf(peak_error[active],trace.back()[1][id].distance_to(trace.back()[2][id]))
+		worst=maxf(worst,_skin_error())
+	for button in ankle_buttons: button.button_pressed=false
+	print("Walk frames ",walk.size()," max skin mismatch (mm) ",worst*1000)
+	print("None / left / right / both tracked frames ",counts," peak ankle error (m) ",peak_error)
+	assert(worst<0.001)
+	return true
+
 func _check():
+	if not _check_foot_flags():
+		push_error("Foot placement flags did not control the corresponding outputs independently")
+		get_tree().quit(1)
+		return
 	var synthetic=walk
 	var synthetic_times=times
 	for index in [0,1]:
@@ -889,6 +1038,9 @@ func _check():
 		times=synthetic_times
 		demo=true
 		_switch_avatar(index)
+		if not _check_floor():
+			get_tree().quit(1)
+			return
 		for m in [1,2,0]:
 			_select(m)
 			_seek(3.0)
@@ -913,11 +1065,8 @@ func _check():
 				print("Floor poses ",floor_poses.size())
 			else:
 				assert(not demo)
-				var worst=0.0
-				for frame in walk:
-					_seek(frame[0])
-					worst=maxf(worst,_skin_error())
-				print("Walk frames ",walk.size()," max skin mismatch (mm) ",worst*1000)
-				assert(worst<0.001)
+				if not _check_walk():
+					get_tree().quit(1)
+					return
 	print("Workbench checks passed")
 	get_tree().quit()
