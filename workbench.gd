@@ -235,6 +235,14 @@ func _load_rig():
 	springs.active=spring_switch.button_pressed
 	var roles={}
 	if selected==1:
+		# The source eye shader exports constant white emission over the iris map.
+		for mesh in model.find_children("*","MeshInstance3D",true,false):
+			for surface in mesh.mesh.get_surface_count():
+				var material=mesh.mesh.surface_get_material(surface)
+				if material and material.resource_name=="EyeColor":
+					var eye=material.duplicate()
+					eye.emission_enabled=false
+					mesh.set_surface_override_material(surface,eye)
 		var chains=[["c_tail_00.x","c_tail_07.x"]]
 		for side in [".l",".r"]:
 			for ear in ["001","002"]:
