@@ -25,7 +25,8 @@ var sk: Skeleton3D
 var targets: Array[Node3D]
 var place: RenIKPlacement3D
 var offsets: Array[Basis]
-var avatar: Dictionary
+const AvatarAdapter = preload("res://addons/renik/RenIKAvatar.gd")
+var avatar: AvatarAdapter
 
 const AQUA = Color("51e4d3")
 const GOLD = Color("ffbd57")
@@ -42,8 +43,6 @@ const TUNING = [
 @onready var camera=$Camera
 var rig: Skeleton3D
 var model: Node3D
-var correction=[]
-var world_rest=[]
 var scale_factor=1.0
 var walk=[]
 var times=PackedFloat64Array()
@@ -98,15 +97,9 @@ func _ready():
 func _rest(n):
 	return sk.global_transform * sk.get_bone_global_rest(sk.find_bone(n))
 
-func _setup(a):
-	var prepared = Skeleton3D.new()
+func _setup():
+	var prepared = avatar._make_skeleton()
 	prepared.rotation.y = PI
-	for i in a.parents.size():
-		prepared.add_bone(a.bone_names[i])
-		prepared.set_bone_parent(i,int(a.parents[i]))
-		var t = a.rest_local[i]
-		t.origin *= a.get("scale",1.0)
-		prepared.set_bone_rest(i,t)
 	solver = SolverScene.instantiate()
 	solver.initialize(prepared)
 	prepared.free()
@@ -114,18 +107,20 @@ func _setup(a):
 	# Workbench-only access for tuning and inspecting the six goals.
 	sk = solver.get_node("CalculationSkeleton")
 	place = sk.get_node("Placement")
+	goal_ids.clear()
+	for n in NAMES:
+		var id=sk.find_bone(n)
+		assert(id>=0,n)
+		goal_ids.append(id)
+	foot_y=rig.get_bone_global_rest(goal_ids[3]-1).origin.y
+	scale_factor=rig.get_bone_global_rest(goal_ids[0]-1).origin.y/1.6942
 	targets.clear()
 	for n in NAMES:
 		targets.append(sk.get_node(n+"Goal"))
 	offsets.clear()
 	offsets.append(_rest("Head").basis)
 	for side in ["Left","Right"]:
-		var wrist = _rest(side+"Hand")
-		var idx = _rest(side+"IndexProximal").origin
-		var little = _rest(side+"LittleProximal").origin
-		var f = ((idx+little)*0.5-wrist.origin).normalized()
-		var up = (little-idx).cross(f).normalized()
-		offsets.append(Basis(up.cross(-f),up,-f).inverse()*wrist.basis)
+		offsets.append(avatar._wrist_offset(sk,side))
 
 func _vec(v):
 	return Vector3(v[0],v[1],v[2])
@@ -169,6 +164,11 @@ func _october(path):
 
 func _run():
 	if not is_inside_tree(): return
+	if not ResourceLoader.exists(KUN):
+		selected=1
+		if not Engine.is_editor_hint():
+			selector.set_item_disabled(0,true)
+			selector.select(selected)
 	if Engine.is_editor_hint():
 		if get_tree().edited_scene_root!=self: return
 		# Only the three authored markers are saved. The preview has no owner.
@@ -215,14 +215,9 @@ func _run():
 	ready_to_step=true
 
 func _load_rig():
-	correction.clear()
-	world_rest.clear()
 	joints.clear()
-	goal_ids.clear()
 	if model: model.free()
-	var reference=load(KUN).instantiate()
-	var ref_rig=reference.find_children("*","Skeleton3D",true,false)[0]
-	model=reference if selected==0 else load(TALI).instantiate()
+	model=load(KUN if selected==0 else TALI).instantiate()
 	stage.add_child(model)
 	model.rotation.y=PI
 	rig=model.find_children("*","Skeleton3D",true,false)[0]
@@ -259,38 +254,12 @@ func _load_rig():
 			var suffix=".l" if side=="Left" else ".r"
 			var parts={"shoulder":"Shoulder","arm_stretch":"UpperArm","forearm_stretch":"LowerArm","hand":"Hand","c_thigh_b":"UpperLeg","thigh_stretch":"LowerLeg","foot":"Foot","toes_01":"Toes","index1":"IndexProximal","pinky1":"LittleProximal"}
 			for key in parts: roles[key+suffix]=side+parts[key]
-	# A separate pose skeleton keeps the imported skin and rest transforms intact.
-	avatar={"bone_names":["SolverRoot"],"rest_local":[Transform3D.IDENTITY],"parents":[-1]}
-	world_rest.append(Transform3D.IDENTITY)
-	correction.append(Quaternion.IDENTITY)
+	avatar=AvatarAdapter.new()
+	avatar._prepare(rig,roles,selected==1)
+	# The overlay follows the mapped joints on the calculation skeleton.
 	for i in rig.get_bone_count():
-		var n=rig.get_bone_name(i)
-		var role=roles.get(n,n)
-		var parent=rig.get_bone_parent(i)+1
-		var rest_world=rig.get_bone_global_rest(i).orthonormalized()
-		var aligned=rest_world
-		var ref=ref_rig.find_bone(role)
-		if ref>=0: aligned.basis=ref_rig.get_bone_global_rest(ref).basis.orthonormalized()
-		# Keep the hock at rest and span knee to ankle in the two-link solver.
-		if selected==1 and role.ends_with("Foot"): parent=rig.get_bone_parent(parent-1)+1
-		if role.ends_with("Arm") or role.ends_with("Leg"):
-			var child=rig.get_bone_children(i)[0]
-			if selected==1 and role.ends_with("LowerLeg"): child=rig.get_bone_children(child)[0]
-			var direction=(rig.get_bone_global_rest(child).origin-rest_world.origin).normalized()
-			aligned.basis=Basis(Quaternion(aligned.basis.y,direction))*aligned.basis
-		world_rest.append(aligned)
-		correction.append((aligned.basis.inverse()*rest_world.basis).get_rotation_quaternion().normalized())
-		avatar.bone_names.append(role)
-		avatar.parents.append(parent)
-		avatar.rest_local.append(world_rest[parent].affine_inverse()*aligned)
-		if parent>0 and ref>=0: joints.append(i+1)
-	if reference!=model: reference.free()
-	for n in NAMES:
-		var id=avatar.bone_names.find(n)
-		assert(id>=0,n)
-		goal_ids.append(id)
-	foot_y=world_rest[goal_ids[3]].origin.y
-	scale_factor=world_rest[goal_ids[0]].origin.y/1.6942
+		if rig.get_bone_parent(i)>=0 and (roles.is_empty() or roles.has(rig.get_bone_name(i))):
+			joints.append(i+1)
 	return true
 
 func _switch_avatar(index):
@@ -319,7 +288,7 @@ func _reset():
 	drive_level=0.0
 	spring_t=-1.0
 	if is_instance_valid(solver): solver.free()
-	_setup(avatar)
+	_setup()
 	place.floor_offset=foot_y/place.left_leg_length
 	for key in values: _tune(key,values[key])
 	trace.clear()
@@ -448,14 +417,7 @@ func _seek(t):
 # Output boundary. Preserve authored lengths and restore the skin's local
 # bone axes. Hips are the only bone receiving a translation.
 func _pose():
-	for i in range(1,correction.size()):
-		var p=avatar.parents[i]
-		var q=sk.get_bone_pose_rotation(i)*correction[i]
-		if p>=0: q=correction[p].inverse()*q
-		if rig.get_bone_parent(i-1)+1!=p:
-			q=rig.get_bone_rest(rig.get_bone_parent(i-1)).basis.orthonormalized().get_rotation_quaternion().inverse()*q
-		rig.set_bone_pose_rotation(i-1,q.normalized())
-	rig.set_bone_pose_position(goal_ids[5]-1,sk.get_bone_pose_position(goal_ids[5]))
+	avatar._apply_pose(sk,rig)
 
 func _material():
 	var mat=StandardMaterial3D.new()
@@ -543,7 +505,7 @@ func _display():
 			if planted[i]: _foot([place.left_stand,place.right_stand][i],WHITE)
 	if _on("Bones"):
 		for i in joints:
-			_line(sk.global_transform*sk.get_bone_global_pose(i).origin,sk.global_transform*sk.get_bone_global_pose(avatar.parents[i]).origin,WHITE)
+			_line(sk.global_transform*sk.get_bone_global_pose(i).origin,sk.global_transform*sk.get_bone_global_pose(sk.get_bone_parent(i)).origin,WHITE)
 	for i in 6:
 		if _on("Targets"):
 			var c=_goal_color(i,frame)

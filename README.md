@@ -15,7 +15,7 @@ Add this entry inside the consumer's `addons` object in `addons.jsonc`. Replace 
 }
 ```
 
-The installed directory is `res://addons/renik`. It includes the workbench-owned RenIKSolver scene and script alongside the five vendored RenIK scripts, UIDs and licence. The host provides the skeleton and tracking targets. Install only one copy of RenIK because the scripts register global Godot classes.
+The installed directory is `res://addons/renik`. It includes the workbench-owned RenIKSolver scene, wrapper and RenIKAvatar adapter alongside the five vendored RenIK scripts, UIDs and licence. The host provides the skeleton and tracking targets. Install only one copy of RenIK because the scripts register global Godot classes.
 
 ## Solver provenance
 
@@ -23,13 +23,17 @@ The initial snapshot comes from [V-Sekai/renik at 9d6cbc9](https://github.com/V-
 
 ## Inspect the workbench
 
-Open [workbench.tscn](workbench.tscn) in the 3D editor. Select **ThreePointInput** in the scene tree and press **F** to frame it. Drag the group along the floor to move all three targets together. Move **Head**, **LeftHand** or **RightHand** separately to test reach. The editor preview runs Test-Kun against those markers. It uses no walking generator or controller data. Saving persists the marker transforms. The preview skeleton is temporary. F5 uses the selected runtime source independently of those marker edits.
+Open [workbench.tscn](workbench.tscn) in the 3D editor. Select **ThreePointInput** in the scene tree and press **F** to frame it. Drag the group along the floor to move all three targets together. Move **Head**, **LeftHand** or **RightHand** separately to test reach. The editor preview runs Test-Kun against those markers. If Test-Kun is absent, the editor and player start with TaliVali. It uses no walking generator or controller data. Saving persists the marker transforms. The preview skeleton is temporary. F5 uses the selected runtime source independently of those marker edits.
 
 The main scene owns the camera, lights, environment, floor collider and overlay. Open the scene instances under **Interface** to edit [view and source controls](workbench/view_controls.tscn), [PC input](workbench/walking_controls.tscn), [placement and gait controls](workbench/placement_controls.tscn) or [playback](workbench/playback_controls.tscn).
 
 ## Explicit solver scene
 
-Open [RenIKSolver.tscn](addons/renik/RenIKSolver.tscn) to inspect the six goals, placement, spine and four limbs. The [wrapper](addons/renik/RenIKSolver.gd) ships in the same GodotEnv package. Avatar mapping, input calibration, pose application and the demo assets remain in the workbench.
+Open [RenIKSolver.tscn](addons/renik/RenIKSolver.tscn) to inspect the six goals, placement, spine and four limbs. The [wrapper](addons/renik/RenIKSolver.gd) ships in the same GodotEnv package. The [avatar adapter](addons/renik/RenIKAvatar.gd) prepares a calculation skeleton and converts the resulting pose back to the original skeleton. The workbench supplies the avatar-specific bone names, hock setting, tracking calibration and demo assets.
+
+Create one adapter per imported skeleton. It uses Godot’s `SkeletonProfileHumanoid` for reference directions and the selected avatar for joint positions. Thumb axes retain their imported orientation because the profile rounds those directions. No reference model is loaded. The adapter expects parents before children and the first child of each limb bone to continue the chain. The wrist offset calculation uses the index and little finger proximal joints.
+
+The calculation skeleton has one extra root. Keep the original bone order when copying back. Pose application writes all local rotations and the hips position, leaving bone lengths and scales intact. Apply any separate finger animation after this step.
 
 ```gdscript
 # Once per avatar, before adding the solver to the scene tree
@@ -49,12 +53,13 @@ Supply world-space bone transforms and elapsed seconds. Omit either ankle or pas
 
 | Owner | Code | Responsibility |
 | --- | --- | --- |
-| Workbench | [`_load_rig`](workbench.gd#L217) and [`_setup`](workbench.gd#L101) | Measure the avatar, align bone axes and initialize a fresh solver. Inspect internal nodes for tuning and debug overlays. |
-| Workbench | [`_sample` and `_desktop_targets`](workbench.gd#L330) | Read recorded inputs or synthesize desktop motion. The workbench generates the trajectory, arm swing, head bob and tilt. It uses the previous RenIK gait phase to time the swing. |
-| Workbench | [`_advance`](workbench.gd#L399) | Scale input positions, apply rest orientation offsets, select tracked ankles and call the solver. |
+| Workbench | [`_load_rig`](workbench.gd#L217) and [`_setup`](workbench.gd#L100) | Supply the bone mapping and initialize a fresh solver. Inspect internal nodes for tuning and debug overlays. |
+| Avatar adapter | [`_prepare`](addons/renik/RenIKAvatar.gd#L11) | Align the rest axes, preserve the avatar’s proportions and cache the inverse corrections. |
+| Workbench | [`_sample` and `_desktop_targets`](workbench.gd#L299) | Read recorded inputs or synthesize desktop motion. The workbench generates the trajectory, arm swing, head bob and tilt. It uses the previous RenIK gait phase to time the swing. |
+| Workbench | [`_advance`](workbench.gd#L368) | Scale input positions, apply rest orientation offsets, select tracked ankles and call the solver. |
 | Wrapper | [`solve`](addons/renik/RenIKSolver.gd#L32) | Write goals, call placement, apply its results and invoke RenIK's spine, arms and legs in order. |
 | RenIK | [`update_placement`](addons/renik/renik_placement.gd#L334) | Raycast the scene, run the gait and contact state, generate enabled foot goals and infer the hip goal. |
-| Workbench | [`_pose`](workbench.gd#L450) | Convert solved rotations into the skin's bone axes and copy hip translation. TaliVali's extra hock keeps its rest bend. Godot spring bones can subsequently animate the tail and ears. |
+| Avatar adapter | [`_apply_pose`](addons/renik/RenIKAvatar.gd#L62) called by [`_pose`](workbench.gd#L419) | Convert solved rotations into the skin's bone axes and copy hip translation. TaliVali's extra hock keeps its rest bend. Godot spring bones can subsequently animate the tail and ears. |
 
 **Target source and constraint strength are different.** Both recorded and generated wrists are active IK goals. Zero PC swing still supplies wrist targets. A disabled ankle tracker hands that target to procedural placement. The error lines show the distance from each goal to the solved joint. The workbench has no free-arm mode or fingertip contact solver. The scene floor moves the collider, while the solver's ankle clearance is calibrated per avatar.
 
@@ -80,7 +85,7 @@ godot4 --headless -- --check
 godot4 --headless -- --check /absolute/path/to/walk.xrhlog /absolute/path/to/floor.json
 ```
 
-The last command requires local captures. Checks verify that solver bones, targets and gait stay unchanged between calls across physics and process frames. They also exercise both rigs, seek repeatability, the independent placement flags, a 20 cm floor rise, each recorded walk frame and all supplied floor poses. The walk check toggles one foot every 90 frames and verifies the selected target positions and rotations. The skin mismatch compares six joint positions on the displayed rig to their solved positions. Look for `Workbench checks passed` and inspect the pose classifications.
+The checks exercise both bundled avatars and require both models. The last command also requires local captures. Checks verify that solver bones, targets and gait stay unchanged between calls across physics and process frames. They also exercise both rigs, seek repeatability, the independent placement flags, a 20 cm floor rise, each recorded walk frame and all supplied floor poses. The walk check toggles one foot every 90 frames and verifies the selected target positions and rotations. The skin mismatch compares six joint positions on the displayed rig to their solved positions. Look for `Workbench checks passed` and inspect the pose classifications.
 
 ## Credits and redistribution
 
