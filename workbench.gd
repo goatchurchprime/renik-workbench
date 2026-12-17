@@ -1,14 +1,16 @@
+@tool
 extends Node3D
 
 @onready var root=get_tree().root
 const KUN="res://assets/test_kun/Test-Kun.fbx"
 const TALI="res://assets/talivali.glb"
 var selected=0
-var selector=OptionButton.new()
-var spring_switch=CheckButton.new()
-var picker=FileDialog.new()
+@onready var selector=$Interface/Placement/Scroll/Rows/Avatar
+@onready var spring_switch=$Interface/View/Layers/Springs
+@onready var picker=$Interface/Recording
+@onready var input_markers=[$ThreePointInput/Head,$ThreePointInput/LeftHand,$ThreePointInput/RightHand]
 var demo=true
-var ground=StaticBody3D.new()
+@onready var ground=$Floor
 var ankle_buttons=[]
 var ankle_baselines=[null,null]
 var refresh_pose=false
@@ -33,19 +35,11 @@ const WHITE = Color("edf5ff")
 const MODES = ["Falling","Standing","Forward","Backward","Lying","Sideways","Other"]
 const PHASES = ["Contact","Lift","Rising","Apex","Drop","Landing"]
 const TUNING = [
-	["Step pace","step_pace",0.004,0.045,0.001],
-	["Balance threshold","balance_threshold",0.001,0.12,0.001],
-	["Turn threshold °","rotation_threshold",10,90,1],
-	["Crouch ratio","crouch_ratio",0.1,0.8,0.01],
-	["Hunch ratio","hunch_ratio",0.15,1.0,0.01],
-	["Hip follows head","hip_follow_head_influence",0,1,0.01],
-	["Floor height (m)","floor_height",-0.15,0.45,0.005],
-	["Lift height","lift_vertical",0,0.25,0.005],
-	["Apex height","apex_vertical",0,0.25,0.005],
-	["Contact ease","contact_point_ease",0,1,0.01],
+	"step_pace","balance_threshold","rotation_threshold","crouch_ratio","hunch_ratio",
+	"hip_follow_head_influence","floor_height","lift_vertical","apex_vertical","contact_point_ease",
 ]
-var stage=Node3D.new()
-var camera=Camera3D.new()
+@onready var stage=$Stage
+@onready var camera=$Camera
 var rig: Skeleton3D
 var model: Node3D
 var correction=[]
@@ -72,11 +66,11 @@ var planted=[false,false]
 var values={}
 var defaults={}
 var knobs=[]
-var menu=OptionButton.new()
-var status: Label
-var time_label: Label
-var timeline=HSlider.new()
-var play: Button
+@onready var menu=$Interface/View/Source/Clip
+@onready var status=$Interface/Placement/Scroll/Rows/Status
+@onready var time_label=$Interface/Playback/Controls/Time
+@onready var timeline=$Interface/Playback/Timeline
+@onready var play=$Interface/Playback/Controls/Play
 var ink=ImmediateMesh.new()
 var layers={}
 
@@ -86,7 +80,7 @@ var joints=[]
 var foot_y=0.0
 var test_mode=false
 var springs: SpringBoneSimulator3D
-var steering_panel: PanelContainer
+@onready var steering_panel=$Interface/Walking
 var steering_knobs=[]
 var steering=[1.45,0.0,0.0,0.18,0.022]
 var drive_samples=[]
@@ -96,7 +90,7 @@ var swing_phase=0.0
 var spring_t=-1.0
 var default_gaits=[]
 var drive_level=0.0
-var grid_node=MeshInstance3D.new()
+@onready var grid_node=$Grid
 
 func _ready():
 	_run.call_deferred()
@@ -107,7 +101,7 @@ func _rest(n):
 func _setup(a):
 	sk = Skeleton3D.new()
 	sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
-	root.add_child(sk)
+	add_child(sk)
 	sk.rotation.y = PI
 	for i in a.parents.size():
 		sk.add_bone(a.bone_names[i])
@@ -195,23 +189,39 @@ func _october(path):
 	return frames
 
 func _run():
+	if not is_inside_tree(): return
+	if Engine.is_editor_hint():
+		if get_tree().edited_scene_root!=self: return
+		# Only the three authored markers are saved. The preview has no owner.
+		mode=1
+		if not _load_rig(): return
+		_reset()
+		await get_tree().physics_frame
+		if not is_inside_tree(): return
+		var row=_marker_inputs()
+		for k in 60: _advance(row,1.0/60,0,false)
+		_pose()
+		ready_to_step=true
+		return
 	root.title="RenIK   /   Motion workbench"
 	root.size=Vector2i(1340,840)
 	root.content_scale_size=Vector2i(1280,800)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
 	test_mode=OS.get_cmdline_user_args().has("--check")
-	root.add_child(stage)
-	_environment()
+	zoom=camera.size
+	angle=atan2(camera.basis.z.x,-camera.basis.z.z)
+	tilt=asin(camera.basis.z.y)
+	$Stage/DebugLines.mesh=ink
+	_build_grid()
 	if not _load_rig():
 		get_tree().quit(1)
 		return
 	_reset()
-	for k in TUNING:
-		var v=0.0
-		if k[1]!="floor_height":
-			v=place.get(k[1]) if k[1] in place else place.forward_gait.get(k[1])
-		defaults[k[1]]=rad_to_deg(v) if k[1]=="rotation_threshold" else v
+	for key in TUNING:
+		var slider=$Interface/Placement/Scroll/Rows.get_node(key+"/Slider")
+		knobs.append(slider)
+		defaults[key]=slider.value
 	values=defaults.duplicate()
 	for gait in [place.forward_gait,place.sideways_gait,place.backward_gait]:
 		default_gaits.append(gait.duplicate())
@@ -241,7 +251,7 @@ func _load_rig():
 	rig.modifier_callback_mode_process=Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
 	springs=SpringBoneSimulator3D.new()
 	rig.add_child(springs)
-	spring_switch.visible=selected==1
+	if not Engine.is_editor_hint(): spring_switch.visible=selected==1
 	springs.active=spring_switch.button_pressed
 	var roles={}
 	if selected==1:
@@ -320,7 +330,7 @@ func _tune(key,value):
 	else:
 		var gaits=[place.forward_gait,place.sideways_gait,place.backward_gait]
 		for i in 3:
-			var v=default_gaits[i].get(key) if is_equal_approx(value,defaults[key]) else value
+			var v=default_gaits[i].get(key) if is_equal_approx(value,default_gaits[0].get(key)) else value
 			gaits[i].set(key,v)
 
 func _reset():
@@ -393,7 +403,9 @@ func _ankle_goal(sample,side):
 	tr.basis*=_rest(NAMES[side+3]).basis
 	return tr
 
-func _advance(row,dt,t,record=true):
+# Explicit input boundary. The row holds head, left wrist and right wrist
+# transforms, optionally followed by the two ankles, in recording space.
+func _write_targets(row):
 	sk.reset_bone_poses()
 	for i in 3:
 		var tr:Transform3D=row[i]
@@ -408,6 +420,12 @@ func _advance(row,dt,t,record=true):
 			targets[id].global_transform=_ankle_goal(row[id],side)
 	place.enable_left_foot_placement=not tracked[0]
 	place.enable_right_foot_placement=not tracked[1]
+	return tracked
+
+func _advance(row,dt,t,record=true):
+	var tracked=_write_targets(row)
+	# One explicit tick. Placement writes missing feet and hips, then the
+	# spine and limbs solve against the six goals on the calculation rig.
 	place.update_placement(dt)
 	place.interpolate_transforms(1.0)
 	for child in sk.get_children():
@@ -453,6 +471,8 @@ func _seek(t):
 	now=t
 	_display()
 
+# Output boundary. Preserve authored lengths and restore the skin's local
+# bone axes. Hips are the only bone receiving a translation.
 func _pose():
 	for i in range(1,correction.size()):
 		var p=avatar.parents[i]
@@ -469,34 +489,11 @@ func _material():
 	mat.vertex_color_use_as_albedo=true
 	return mat
 
-func _environment():
-	var col=CollisionShape3D.new()
-	col.shape=WorldBoundaryShape3D.new()
-	ground.add_child(col)
-	root.add_child(ground)
-	var env=Environment.new()
-	env.background_mode=Environment.BG_COLOR
-	env.background_color=Color("122134")
-	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color.WHITE
-	env.ambient_light_energy=0.52
-	camera.environment=env
-	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	root.add_child(camera)
-	for rot in [Vector3(-45,135,0),Vector3(-34,-35,0)]:
-		var light=DirectionalLight3D.new()
-		root.add_child(light)
-		light.rotation_degrees=rot
-		light.light_energy=0.44
+func _build_grid():
 	var lines=MeshInstance3D.new()
-	lines.mesh=ink
-	lines.material_override=_material()
-	lines.material_override.no_depth_test=true
-	lines.material_override.render_priority=5
-	stage.add_child(lines)
+	grid_node.add_child(lines)
 	var grid=ImmediateMesh.new()
-	grid_node.mesh=grid
-	root.add_child(grid_node)
+	lines.mesh=grid
 	grid.surface_begin(Mesh.PRIMITIVE_LINES,_material())
 	for i in range(-80,81):
 		grid.surface_set_color(Color("36516a") if i%4==0 else Color("23384d"))
@@ -591,58 +588,32 @@ func _display():
 		elif state in [2,3,5]: phases[i]=PHASES[frame[3][i]]
 		elif planted[i]: phases[i]="Planted"
 	var both=frame[5][0] and frame[5][1]
-	status.text="%s%s     %s\nL   %s     /     R   %s\nWrist error    %.1f   ·   %.1f cm\nAnkle error   %.1f   ·   %.1f cm" % ["Tracked feet" if both else MODES[state],"  ↗" if not both and place.walk_state<0 else "",("%02d%%"%roundi(place.step_progress*100)) if not both and state in [2,3,5] else "",phases[0],phases[1],goals[1].distance_to(actual[1])*100,goals[2].distance_to(actual[2])*100,goals[3].distance_to(actual[3])*100,goals[4].distance_to(actual[4])*100]
+	var measured=mode>=3 or (mode==0 and not demo)
+	var description=$Interface/View/Sources
+	description.text="Head + hands %s   ·   L foot %s   ·   R foot %s   ·   Hips inferred" % [
+		"tracked" if measured else "generated",
+		"tracked" if frame[5][0] else "procedural",
+		"tracked" if frame[5][1] else "procedural"]
+	description.modulate=BLUE if measured else GOLD
+	var gait="Tracked feet" if both else MODES[state]
+	if not both and place.walk_state<0: gait+="  ↗"
+	if not both and state in [2,3,5]: gait+="     %02d%%"%roundi(place.step_progress*100)
+	status.text="%s\nL   %s     /     R   %s\nHead error    %.1f cm\nWrist error    %.1f   ·   %.1f cm\nAnkle error   %.1f   ·   %.1f cm" % [
+		gait,phases[0],phases[1],goals[0].distance_to(actual[0])*100,
+		goals[1].distance_to(actual[1])*100,goals[2].distance_to(actual[2])*100,
+		goals[3].distance_to(actual[3])*100,goals[4].distance_to(actual[4])*100]
 	timeline.set_value_no_signal(now)
 	time_label.text="%.2f s   /   %.2f s"%[now,stop] if mode<3 else "Held pose"
 	play.text="Pause" if running else "Play"
 
-func _label(parent,caption,color=WHITE,size=16):
-	var l=Label.new()
-	l.text=caption
-	l.add_theme_color_override("font_color",color)
-	l.add_theme_font_size_override("font_size",size)
-	parent.add_child(l)
-	return l
-
-func _button(parent,caption,callback):
-	var b=Button.new()
-	b.text=caption
-	parent.add_child(b)
-	b.pressed.connect(callback)
-	return b
-
-func _bar(parent):
-	var h=HBoxContainer.new()
-	parent.add_child(h)
-	h.add_theme_constant_override("separation",8)
-	return h
-
-func _steering_ui(ui):
-	steering_panel=PanelContainer.new()
-	ui.add_child(steering_panel)
-	steering_panel.position=Vector2(18,122)
-	var style=StyleBoxFlat.new()
-	style.bg_color=Color("192d41f4")
-	style.set_corner_radius_all(8)
-	style.set_content_margin_all(12)
-	steering_panel.add_theme_stylebox_override("panel",style)
-	var box=VBoxContainer.new()
-	steering_panel.add_child(box)
-	box.custom_minimum_size.x=205
-	_label(box,"WALKING   /   LIVE",AQUA,15)
-	var specs=[["Speed",-3.5,3.5,0.01],["Azimuth",-90,90,1],["Turn radius",-2,2,0.01],["Arm swing",0,0.32,0.005],["Head bob",0,0.065,0.001]]
-	for i in specs.size():
-		var k=specs[i]
-		var h=_bar(box)
-		_label(h,k[0],WHITE,15).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var readout=_label(h,"",GOLD,15)
-		var slider=HSlider.new()
-		box.add_child(slider)
+func _steering_ui():
+	var box=$Interface/Walking/Rows
+	var names=["Speed","Azimuth","TurnRadius","ArmSwing","HeadBob"]
+	for i in names.size():
+		var control=box.get_node(names[i])
+		var readout=control.get_node("Header/Value")
+		var slider=control.get_node("Slider")
 		steering_knobs.append(slider)
-		slider.min_value=k[1]
-		slider.max_value=k[2]
-		slider.step=k[3]
-		slider.tick_count=3 if i<3 else 0
 		slider.value_changed.connect(func(v):
 			steering[i]=v
 			# Left on the slider means left of the avatar. Godot +yaw turns left.
@@ -654,140 +625,68 @@ func _steering_ui(ui):
 				2: readout.text="Straight" if is_zero_approx(v) else "%.2f m %s"%[1.0/absf(v),side]
 				_: readout.text="%.1f cm"%(v*100)
 			if mode==1 and drive_samples.size()>at+1: drive_samples.resize(maxi(0,at+1)))
-		slider.set_value_no_signal(steering[i])
 		slider.value_changed.emit(slider.value)
-	var row=_bar(box)
-	_button(row,"Straight",func():
+	box.get_node("Actions/Straight").pressed.connect(func():
 		steering_knobs[1].value=0
 		steering_knobs[2].value=0)
-	_button(row,"Stop",func(): steering_knobs[0].value=0)
-	_button(row,"Reverse",func(): steering_knobs[0].value*=-1)
-	_label(box,"Left     ·     centre     ·     right",Color("a2bbce"),14)
-	steering_panel.hide()
+	box.get_node("Actions/Stop").pressed.connect(func(): steering_knobs[0].value=0)
+	box.get_node("Actions/Reverse").pressed.connect(func(): steering_knobs[0].value*=-1)
 
 func _ui():
-	var ui=CanvasLayer.new()
-	root.add_child(ui)
-	# Godot sends the whole drag to the control where it started, including
-	# when the cursor leaves a slider or the embedded game is scaled.
-	var orbit_surface=Control.new()
-	ui.add_child(orbit_surface)
-	orbit_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	orbit_surface.gui_input.connect(_input_event)
-	var panel=ColorRect.new()
-	panel.color=Color("192d41")
-	ui.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	panel.offset_left=-326
-	var scroll=ScrollContainer.new()
-	panel.add_child(scroll)
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box=VBoxContainer.new()
-	scroll.add_child(box)
-	scroll.offset_left=10
-	scroll.offset_top=10
-	box.custom_minimum_size.x=304
-	box.add_theme_constant_override("separation",5)
-
-	selector.add_item("Test-Kun")
-	selector.add_item("TaliVali")
+	$Interface/Orbit.gui_input.connect(_input_event)
 	selector.item_selected.connect(_switch_avatar)
-	box.add_child(selector)
-	status=_label(box,"",WHITE,16)
-	var controls=_bar(box)
-	_button(controls,"Restore defaults",func():
+	var controls=$Interface/Placement/Scroll/Rows/Actions
+	controls.get_node("Defaults").pressed.connect(func():
 		values=defaults.duplicate()
-		for j in knobs.size(): knobs[j].value=values[TUNING[j][1]]
+		for j in knobs.size(): knobs[j].value=values[TUNING[j]]
 		dirty=true)
-	_button(controls,"Replay",_restart)
+	controls.get_node("Replay").pressed.connect(_restart)
 	for j in TUNING.size():
-		if j in [0,7]: _label(box,"PLACEMENT" if j==0 else "ALL THREE GAITS",GOLD,14)
-		var k=TUNING[j]
-		var h=_bar(box)
-		_label(h,k[0]).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var reading=_label(h,"",AQUA)
-		var knob=HSlider.new()
-		knob.min_value=k[2]
-		knob.max_value=k[3]
-		knob.step=k[4]
-		box.add_child(knob)
-		knobs.append(knob)
+		var key=TUNING[j]
+		var knob=knobs[j]
+		var reading=knob.get_node("../Header/Value")
 		knob.value_changed.connect(func(v):
 			reading.text="%.3f"%v
-			values[k[1]]=v
-			if k[1]=="floor_height":
-				_tune(k[1],v)
+			values[key]=v
+			if key=="floor_height":
+				_tune(key,v)
 				if not running and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 					dirty=true
 				else:
 					refresh_pose=true
-			elif mode==1 and running: _tune(k[1],v)
+			elif mode==1 and running: _tune(key,v)
 			elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): dirty=true)
 		knob.drag_ended.connect(func(changed):
 			# On release, rebuild a paused pose at the chosen height so
 			# a large floor jump cannot leave a half-finished step frozen.
-			if changed and (not running or (mode!=1 and k[1]!="floor_height")): dirty=true)
-		knob.set_value_no_signal(values[k[1]])
-		reading.text="%.3f"%values[k[1]]
-	_steering_ui(ui)
-	var top=VBoxContainer.new()
-	ui.add_child(top)
-	top.position=Vector2(20,14)
-	var source=_bar(top)
-	for n in ["Replay  /  Turn and reverse","Test  /  Walking","Test  /  Sway"]:
-		menu.add_item(n)
-	source.add_child(menu)
+			if changed and (not running or (mode!=1 and key!="floor_height")): dirty=true)
+		knob.set_value_no_signal(values[key])
+		reading.text="%.3f"%values[key]
+	_steering_ui()
+	var source=$Interface/View/Source
 	menu.item_selected.connect(_select)
-	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
-	picker.access=FileDialog.ACCESS_FILESYSTEM
-	picker.filters=PackedStringArray(["*.xrhlog ; SteamVR walk","*.json ; Quest floor captures"])
-	ui.add_child(picker)
 	picker.file_selected.connect(_open_file)
-	_button(source,"Open…",func(): picker.popup_centered_ratio(0.7))
+	source.get_node("Open").pressed.connect(func(): picker.popup_centered_ratio(0.7))
 	for pair in [["Front",0.0],["Side",PI/2],["Above",-1.0]]:
-		_button(source,pair[0],func():
+		source.get_node(pair[0]).pressed.connect(func():
 			angle=maxf(pair[1],0)
 			tilt=1.53 if pair[1]<0 else 0.12)
-	for side in 2:
-		var toggle=CheckBox.new()
-		toggle.text=["SlimeVR L","SlimeVR R"][side]
-		toggle.tooltip_text="Use the recorded ankle when available. Missing samples use RenIK."
+	ankle_buttons=[source.get_node("SlimeVRL"),source.get_node("SlimeVRR")]
+	for toggle in ankle_buttons:
 		toggle.toggled.connect(func(_on): refresh_pose=true)
-		source.add_child(toggle)
-		ankle_buttons.append(toggle)
-	var checks=_bar(top)
-	for name in ["Mesh","Bones","Targets","Plants","Trails","Errors"]:
-		var c=CheckButton.new()
-		c.text=name
-		c.button_pressed=name!="Bones"
-		layers[name]=c
-		checks.add_child(c)
-	spring_switch.text="Springs"
-	spring_switch.button_pressed=true
-	checks.add_child(spring_switch)
+	for control in $Interface/View/Layers.get_children():
+		layers[control.name]=control
 	spring_switch.toggled.connect(func(v):
 		springs.active=v
 		springs.reset()
 		rig.advance(0.0))
-	var legend=_bar(top)
-	_label(legend,"●  Tracking",BLUE)
-	_label(legend,"●  Generated",GOLD)
-	_label(legend,"●  Solved",AQUA)
-	_label(legend,"—  Error",PINK)
-	_label(legend,"    White outline = planted",WHITE,14)
-	var bottom=VBoxContainer.new()
-	ui.add_child(bottom)
-	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_left=20
-	bottom.offset_right=-350
-	bottom.offset_top=-102
-	var row=_bar(bottom)
-	play=_button(row,"Pause",func(): running=not running)
-	_button(row,"◀",func(): _step(-1))
-	_button(row,"▶",func(): _step(1))
-	for v in [0.25,0.5,1.0]:
-		_button(row,str(v)+"×",func(): rate=v)
-	_button(row,"Full walk",func():
+	var row=$Interface/Playback/Controls
+	play.pressed.connect(func(): running=not running)
+	row.get_node("Back").pressed.connect(func(): _step(-1))
+	row.get_node("Next").pressed.connect(func(): _step(1))
+	for pair in [["Quarter",0.25],["Half",0.5],["Normal",1.0]]:
+		row.get_node(pair[0]).pressed.connect(func(): rate=pair[1])
+	row.get_node("FullWalk").pressed.connect(func():
 		menu.select(0)
 		_select(0)
 		start=0.0
@@ -795,22 +694,16 @@ func _ui():
 		stop=times[-1]
 		timeline.min_value=start
 		timeline.max_value=stop)
-	_button(row,"8 s loop",func():
+	row.get_node("Loop").pressed.connect(func():
 		if mode==0 and times[-1]>=8:
 			start=clampf(now-2,0,times[-1]-8)
 			stop=start+8
 			timeline.min_value=start
 			timeline.max_value=stop
 			dirty=true)
-	time_label=_label(row,"")
-	bottom.add_child(timeline)
-	timeline.step=0.001
-	timeline.min_value=start
-	timeline.max_value=stop
 	timeline.value_changed.connect(func(v):
 		running=false
 		paused_at=v)
-	_label(bottom,"Drag to orbit    ·    Wheel to zoom    ·    Space to pause    ·    ← → step    ·    Walking controls update as you drag",Color("a2bbce"),14)
 
 func _select(n):
 	menu.select(n)
@@ -840,6 +733,7 @@ func _step(direction):
 	paused_at=clampf(times[clampi(at+direction,0,times.size()-1)] if mode==0 else now+direction/60.0,start,stop)
 
 func _unhandled_key_input(e):
+	if Engine.is_editor_hint(): return
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_SPACE and mode<3:
 			running=not running
@@ -864,8 +758,23 @@ func _refresh_current_pose():
 	_advance(current_row,1.0/60,stamp)
 	_display()
 
+func _marker_inputs():
+	var row=[]
+	for marker in input_markers:
+		var target=marker.global_transform.orthonormalized()
+		# Editor gizmos are at the intended physical targets. Undo the
+		# recording scale here so _write_targets can apply it exactly once.
+		target.origin/=scale_factor
+		row.append(target)
+	return row
+
 func _process(delta):
 	if not ready_to_step: return
+	if Engine.is_editor_hint():
+		if get_tree().edited_scene_root==self and is_instance_valid(sk):
+			_advance(_marker_inputs(),clampf(delta,0.001,0.1),0,false)
+			_pose()
+		return
 	if paused_at>=0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var requested=paused_at
 		paused_at=-1

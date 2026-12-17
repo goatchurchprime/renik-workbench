@@ -1,0 +1,164 @@
+[gd_scene format=3]
+
+[sub_resource type="StyleBoxFlat" id="Panel"]
+bg_color = Color(0.09803922, 0.1764706, 0.254902, 0.9568627)
+content_margin_left = 12.0
+content_margin_top = 12.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_left = 8
+corner_radius_bottom_right = 8
+
+[node name="Walking" type="PanelContainer"]
+offset_left = 18.0
+offset_top = 147.0
+theme_override_styles/panel = SubResource("Panel")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+custom_minimum_size = Vector2(205, 0)
+
+[node name="Title" type="Label" parent="Rows"]
+theme_override_colors/font_color = Color(0.3176471, 0.8941176, 0.827451, 1)
+theme_override_font_sizes/font_size = 15
+text = "WORKBENCH  /  PC INPUT"
+
+[node name="Speed" type="VBoxContainer" parent="Rows"]
+theme_override_constants/separation = 2
+
+[node name="Header" type="HBoxContainer" parent="Rows/Speed"]
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Rows/Speed/Header"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Speed"
+
+[node name="Value" type="Label" parent="Rows/Speed/Header"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 15
+text = "1.45"
+
+[node name="Slider" type="HSlider" parent="Rows/Speed"]
+min_value = -3.5
+max_value = 3.5
+step = 0.01
+value = 1.45
+tick_count = 3
+
+[node name="Azimuth" type="VBoxContainer" parent="Rows"]
+theme_override_constants/separation = 2
+
+[node name="Header" type="HBoxContainer" parent="Rows/Azimuth"]
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Rows/Azimuth/Header"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Azimuth"
+
+[node name="Value" type="Label" parent="Rows/Azimuth/Header"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="Slider" type="HSlider" parent="Rows/Azimuth"]
+min_value = -90
+max_value = 90
+step = 1
+value = 0
+tick_count = 3
+
+[node name="TurnRadius" type="VBoxContainer" parent="Rows"]
+theme_override_constants/separation = 2
+
+[node name="Header" type="HBoxContainer" parent="Rows/TurnRadius"]
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Rows/TurnRadius/Header"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Turn radius"
+
+[node name="Value" type="Label" parent="Rows/TurnRadius/Header"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="Slider" type="HSlider" parent="Rows/TurnRadius"]
+min_value = -2
+max_value = 2
+step = 0.01
+value = 0
+tick_count = 3
+
+[node name="ArmSwing" type="VBoxContainer" parent="Rows"]
+theme_override_constants/separation = 2
+
+[node name="Header" type="HBoxContainer" parent="Rows/ArmSwing"]
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Rows/ArmSwing/Header"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Arm swing"
+
+[node name="Value" type="Label" parent="Rows/ArmSwing/Header"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 15
+text = "0.18"
+
+[node name="Slider" type="HSlider" parent="Rows/ArmSwing"]
+tooltip_text = "Moves both wrist targets in time with the step. Zero swing still gives each wrist a target."
+min_value = 0
+max_value = 0.32
+step = 0.005
+value = 0.18
+
+[node name="HeadBob" type="VBoxContainer" parent="Rows"]
+theme_override_constants/separation = 2
+
+[node name="Header" type="HBoxContainer" parent="Rows/HeadBob"]
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Rows/HeadBob/Header"]
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Head bob"
+
+[node name="Value" type="Label" parent="Rows/HeadBob/Header"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 15
+text = "0.022"
+
+[node name="Slider" type="HSlider" parent="Rows/HeadBob"]
+min_value = 0
+max_value = 0.065
+step = 0.001
+value = 0.022
+
+[node name="Actions" type="HBoxContainer" parent="Rows"]
+theme_override_constants/separation = 8
+
+[node name="Straight" type="Button" parent="Rows/Actions"]
+text = "Straight"
+focus_mode = 0
+
+[node name="Stop" type="Button" parent="Rows/Actions"]
+text = "Stop"
+focus_mode = 0
+
+[node name="Reverse" type="Button" parent="Rows/Actions"]
+text = "Reverse"
+focus_mode = 0
+
+[node name="Guide" type="Label" parent="Rows"]
+theme_override_colors/font_color = Color(0.6352941, 0.7333333, 0.8078431, 1)
+theme_override_font_sizes/font_size = 14
+text = "Left     ·     centre     ·     right"

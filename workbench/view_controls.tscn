@@ -1,0 +1,106 @@
+[gd_scene format=3]
+
+[node name="View" type="VBoxContainer"]
+offset_left = 20.0
+offset_top = 14.0
+
+[node name="Source" type="HBoxContainer" parent="."]
+theme_override_constants/separation = 8
+
+[node name="Clip" type="OptionButton" parent="Source"]
+selected = 1
+item_count = 3
+popup/item_0/text = "Replay  /  Turn and reverse"
+popup/item_0/id = 0
+popup/item_1/text = "Test  /  Walking"
+popup/item_1/id = 1
+popup/item_2/text = "Test  /  Sway"
+popup/item_2/id = 2
+
+[node name="Open" type="Button" parent="Source"]
+text = "Open…"
+focus_mode = 0
+
+[node name="Front" type="Button" parent="Source"]
+text = "Front"
+focus_mode = 0
+
+[node name="Side" type="Button" parent="Source"]
+text = "Side"
+focus_mode = 0
+
+[node name="Above" type="Button" parent="Source"]
+text = "Above"
+focus_mode = 0
+
+[node name="SlimeVRL" type="CheckBox" parent="Source"]
+text = "SlimeVR L"
+tooltip_text = "Use the recorded ankle when available. Missing samples use RenIK."
+
+[node name="SlimeVRR" type="CheckBox" parent="Source"]
+text = "SlimeVR R"
+tooltip_text = "Use the recorded ankle when available. Missing samples use RenIK."
+
+[node name="Layers" type="HBoxContainer" parent="."]
+theme_override_constants/separation = 8
+
+[node name="Mesh" type="CheckButton" parent="Layers"]
+text = "Mesh"
+button_pressed = true
+
+[node name="Bones" type="CheckButton" parent="Layers"]
+text = "Bones"
+button_pressed = false
+
+[node name="Targets" type="CheckButton" parent="Layers"]
+text = "Targets"
+button_pressed = true
+
+[node name="Plants" type="CheckButton" parent="Layers"]
+text = "Plants"
+button_pressed = true
+
+[node name="Trails" type="CheckButton" parent="Layers"]
+text = "Trails"
+button_pressed = true
+
+[node name="Errors" type="CheckButton" parent="Layers"]
+text = "Errors"
+button_pressed = true
+
+[node name="Springs" type="CheckButton" parent="Layers"]
+text = "Godot springs"
+button_pressed = true
+
+[node name="Legend" type="HBoxContainer" parent="."]
+theme_override_constants/separation = 8
+
+[node name="Tracking" type="Label" parent="Legend"]
+theme_override_colors/font_color = Color(0.4509804, 0.7294118, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "●  Tracking"
+
+[node name="Generated" type="Label" parent="Legend"]
+theme_override_colors/font_color = Color(1, 0.7411765, 0.3411765, 1)
+theme_override_font_sizes/font_size = 16
+text = "●  Generated"
+
+[node name="Solved" type="Label" parent="Legend"]
+theme_override_colors/font_color = Color(0.3176471, 0.8941176, 0.827451, 1)
+theme_override_font_sizes/font_size = 16
+text = "●  Solved"
+
+[node name="Error" type="Label" parent="Legend"]
+theme_override_colors/font_color = Color(1, 0.4470588, 0.545098, 1)
+theme_override_font_sizes/font_size = 16
+text = "—  Error"
+
+[node name="Plants" type="Label" parent="Legend"]
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "    White outline = planted"
+
+[node name="Sources" type="Label" parent="."]
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "Head + hands generated   ·   L foot procedural   ·   R foot procedural   ·   Hips inferred"

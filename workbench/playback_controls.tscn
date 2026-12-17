@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[node name="Playback" type="VBoxContainer"]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -102.0
+offset_right = -350.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="Controls" type="HBoxContainer" parent="."]
+theme_override_constants/separation = 8
+
+[node name="Play" type="Button" parent="Controls"]
+text = "Pause"
+focus_mode = 0
+
+[node name="Back" type="Button" parent="Controls"]
+text = "◀"
+focus_mode = 0
+
+[node name="Next" type="Button" parent="Controls"]
+text = "▶"
+focus_mode = 0
+
+[node name="Quarter" type="Button" parent="Controls"]
+text = "0.25×"
+focus_mode = 0
+
+[node name="Half" type="Button" parent="Controls"]
+text = "0.5×"
+focus_mode = 0
+
+[node name="Normal" type="Button" parent="Controls"]
+text = "1.0×"
+focus_mode = 0
+
+[node name="FullWalk" type="Button" parent="Controls"]
+text = "Full walk"
+focus_mode = 0
+
+[node name="Loop" type="Button" parent="Controls"]
+text = "8 s loop"
+focus_mode = 0
+
+[node name="Time" type="Label" parent="Controls"]
+theme_override_colors/font_color = Color(0.9294118, 0.9607843, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "0.00 s   /   8.00 s"
+
+[node name="Timeline" type="HSlider" parent="."]
+step = 0.001
+max_value = 8.0
+
+[node name="Guide" type="Label" parent="."]
+theme_override_colors/font_color = Color(0.6352941, 0.7333333, 0.8078431, 1)
+theme_override_font_sizes/font_size = 14
+text = "Drag to orbit    ·    Wheel to zoom    ·    Space to pause    ·    ← → step    ·    Walking controls update as you drag"
