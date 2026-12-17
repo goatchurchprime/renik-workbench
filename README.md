@@ -15,11 +15,11 @@ Add this entry inside the consumer's `addons` object in `addons.jsonc`. Replace 
 }
 ```
 
-The installed directory is `res://addons/renik`. It contains only the solver scripts, Godot UIDs and licence. The host provides the skeleton and tracking targets. Install only one copy of RenIK because the scripts register global Godot classes.
+The installed directory is `res://addons/renik`. It includes the workbench-owned RenIKSolver scene and script alongside the five vendored RenIK scripts, UIDs and licence. The host provides the skeleton and tracking targets. Install only one copy of RenIK because the scripts register global Godot classes.
 
 ## Solver provenance
 
-The initial snapshot comes from [V-Sekai/renik at 9d6cbc9](https://github.com/V-Sekai/renik/tree/9d6cbc9c1ea55f4b13e42fad3b4514a4ddc3266f) on the `gdscript` branch. Commit `3c9fbd0` preserves the original five scripts and UIDs. The sole solver change since that snapshot is in `interpolate_transforms()` in [renik_placement.gd](addons/renik/renik_placement.gd#L328). The right foot now checks its own placement flag. Review the complete solver diff with `git diff 3c9fbd0 -- addons/renik`. The upstream example rig and sample models are omitted. Test changes here before updating the consumer's commit pin.
+The initial snapshot comes from [V-Sekai/renik at 9d6cbc9](https://github.com/V-Sekai/renik/tree/9d6cbc9c1ea55f4b13e42fad3b4514a4ddc3266f) on the `gdscript` branch. Commit `3c9fbd0` preserves the original five scripts and UIDs. The sole solver change since that snapshot is in `interpolate_transforms()` in [renik_placement.gd](addons/renik/renik_placement.gd#L328). The right foot now checks its own placement flag. Review the complete solver diff with `git diff 3c9fbd0 -- 'addons/renik/renik_*.gd'`. The upstream example rig and sample models are omitted. Test changes here before updating the consumer's commit pin.
 
 ## Inspect the workbench
 
@@ -29,11 +29,11 @@ The main scene owns the camera, lights, environment, floor collider and overlay.
 
 ## Explicit solver scene
 
-Open [RenIKSolver.tscn](RenIKSolver.tscn) to inspect the six goals, placement, spine and four limbs. The [wrapper](RenIKSolver.gd) lives at the project root, outside the vendored addon. The GodotEnv entry above still installs only RenIK.
+Open [RenIKSolver.tscn](addons/renik/RenIKSolver.tscn) to inspect the six goals, placement, spine and four limbs. The [wrapper](addons/renik/RenIKSolver.gd) ships in the same GodotEnv package. Avatar mapping, input calibration, pose application and the demo assets remain in the workbench.
 
 ```gdscript
 # Once per avatar, before adding the solver to the scene tree
-var solver = preload("res://RenIKSolver.tscn").instantiate()
+var solver = preload("res://addons/renik/RenIKSolver.tscn").instantiate()
 solver.initialize(prepared_skeleton)
 add_child(solver)
 
@@ -52,7 +52,7 @@ Supply world-space bone transforms and elapsed seconds. Omit either ankle or pas
 | Workbench | [`_load_rig`](workbench.gd#L217) and [`_setup`](workbench.gd#L101) | Measure the avatar, align bone axes and initialize a fresh solver. Inspect internal nodes for tuning and debug overlays. |
 | Workbench | [`_sample` and `_desktop_targets`](workbench.gd#L330) | Read recorded inputs or synthesize desktop motion. The workbench generates the trajectory, arm swing, head bob and tilt. It uses the previous RenIK gait phase to time the swing. |
 | Workbench | [`_advance`](workbench.gd#L399) | Scale input positions, apply rest orientation offsets, select tracked ankles and call the solver. |
-| Wrapper | [`solve`](RenIKSolver.gd#L32) | Write goals, call placement, apply its results and invoke RenIK's spine, arms and legs in order. |
+| Wrapper | [`solve`](addons/renik/RenIKSolver.gd#L32) | Write goals, call placement, apply its results and invoke RenIK's spine, arms and legs in order. |
 | RenIK | [`update_placement`](addons/renik/renik_placement.gd#L334) | Raycast the scene, run the gait and contact state, generate enabled foot goals and infer the hip goal. |
 | Workbench | [`_pose`](workbench.gd#L450) | Convert solved rotations into the skin's bone axes and copy hip translation. TaliVali's extra hock keeps its rest bend. Godot spring bones can subsequently animate the tail and ears. |
 

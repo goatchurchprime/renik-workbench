@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://RenIKSolver.gd" id="1_solver"]
+[ext_resource type="Script" path="res://addons/renik/RenIKSolver.gd" id="1_solver"]
 [ext_resource type="Script" path="res://addons/renik/renik_placement.gd" id="2_place"]
 [ext_resource type="Script" path="res://addons/renik/renik_spine.gd" id="3_spine"]
 [ext_resource type="Script" path="res://addons/renik/renik_limb.gd" id="4_limb"]

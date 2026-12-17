@@ -18,7 +18,7 @@ var current_row=[]
 
 
 const Placement = preload("addons/renik/renik_placement.gd")
-const SolverScene = preload("res://RenIKSolver.tscn")
+const SolverScene = preload("res://addons/renik/RenIKSolver.tscn")
 var solver
 const NAMES = ["Head","LeftHand","RightHand","LeftFoot","RightFoot","Hips"]
 var sk: Skeleton3D
