@@ -27,16 +27,34 @@ Open [workbench.tscn](workbench.tscn) in the 3D editor. Select **ThreePointInput
 
 The main scene owns the camera, lights, environment, floor collider and overlay. Open the scene instances under **Interface** to edit [view and source controls](workbench/view_controls.tscn), [PC input](workbench/walking_controls.tscn), [placement and gait controls](workbench/placement_controls.tscn) or [playback](workbench/playback_controls.tscn).
 
+## Explicit solver scene
+
+Open [RenIKSolver.tscn](RenIKSolver.tscn) to inspect the six goals, placement, spine and four limbs. The [wrapper](RenIKSolver.gd) lives at the project root, outside the vendored addon. The GodotEnv entry above still installs only RenIK.
+
+```gdscript
+# Once per avatar, before adding the solver to the scene tree
+var solver = preload("res://RenIKSolver.tscn").instantiate()
+solver.initialize(prepared_skeleton)
+add_child(solver)
+
+# Once per input sample, while physics space is accessible
+var pose = solver.solve(delta, head, left_hand, right_hand, left_foot, right_foot)
+```
+
+Use a fresh instance for a new avatar or to reset gait history. Initialization copies the prepared skeleton's local transform, bone names, hierarchy and rest transforms. It expects RenIK-compatible names and axes. The workbench prepares that rig in the solver parent's coordinate frame. Placement measures the bones when it enters the tree.
+
+Supply world-space bone transforms and elapsed seconds. Omit either ankle or pass `null` for procedural placement on that side. The returned `Skeleton3D` belongs to the solver and is reused on the next call. Read or copy its pose immediately. Placement needs a physics world for ground queries. Preserve the source cadence when replaying because some gait increments depend on the number of calls.
+
 ## Follow a pose through the code
 
 | Owner | Code | Responsibility |
 | --- | --- | --- |
-| Workbench | [`_load_rig` and `_setup`](workbench.gd#L238) | Build the calculation skeleton from avatar proportions, align the axes, create six goals and configure the modifiers for manual solving. |
-| Workbench | [`_sample` and `_desktop_targets`](workbench.gd#L351) | Read recorded inputs or synthesize desktop motion. The workbench generates the trajectory, arm swing, head bob and tilt. It uses the previous RenIK gait phase to time the swing. |
-| Workbench | [`_write_targets`](workbench.gd#L408) | Scale input positions, apply rest orientation offsets, write head and wrist goals and select tracked ankles individually. |
+| Workbench | [`_load_rig`](workbench.gd#L217) and [`_setup`](workbench.gd#L101) | Measure the avatar, align bone axes and initialize a fresh solver. Inspect internal nodes for tuning and debug overlays. |
+| Workbench | [`_sample` and `_desktop_targets`](workbench.gd#L330) | Read recorded inputs or synthesize desktop motion. The workbench generates the trajectory, arm swing, head bob and tilt. It uses the previous RenIK gait phase to time the swing. |
+| Workbench | [`_advance`](workbench.gd#L399) | Scale input positions, apply rest orientation offsets, select tracked ankles and call the solver. |
+| Wrapper | [`solve`](RenIKSolver.gd#L32) | Write goals, call placement, apply its results and invoke RenIK's spine, arms and legs in order. |
 | RenIK | [`update_placement`](addons/renik/renik_placement.gd#L334) | Raycast the scene, run the gait and contact state, generate enabled foot goals and infer the hip goal. |
-| RenIK, called by the workbench | [`_advance`](workbench.gd#L425) | Apply the placement targets, solve the spine, then solve both arms and legs. |
-| Workbench | [`_pose`](workbench.gd#L476) | Convert solved rotations into the skin's bone axes and copy hip translation. TaliVali's extra hock keeps its rest bend. Godot spring bones can subsequently animate the tail and ears. |
+| Workbench | [`_pose`](workbench.gd#L450) | Convert solved rotations into the skin's bone axes and copy hip translation. TaliVali's extra hock keeps its rest bend. Godot spring bones can subsequently animate the tail and ears. |
 
 **Target source and constraint strength are different.** Both recorded and generated wrists are active IK goals. Zero PC swing still supplies wrist targets. A disabled ankle tracker hands that target to procedural placement. The error lines show the distance from each goal to the solved joint. The workbench has no free-arm mode or fingertip contact solver. The scene floor moves the collider, while the solver's ankle clearance is calibrated per avatar.
 
@@ -62,7 +80,7 @@ godot4 --headless -- --check
 godot4 --headless -- --check /absolute/path/to/walk.xrhlog /absolute/path/to/floor.json
 ```
 
-The last command requires local captures. Checks exercise both rigs, seek repeatability, the independent placement flags, a 20 cm floor rise, each recorded walk frame and all supplied floor poses. The walk check toggles one foot every 90 frames and verifies the selected target positions and rotations. The skin mismatch compares six joint positions on the displayed rig to their solved positions. Look for `Workbench checks passed` and inspect the pose classifications.
+The last command requires local captures. Checks verify that solver bones, targets and gait stay unchanged between calls across physics and process frames. They also exercise both rigs, seek repeatability, the independent placement flags, a 20 cm floor rise, each recorded walk frame and all supplied floor poses. The walk check toggles one foot every 90 frames and verifies the selected target positions and rotations. The skin mismatch compares six joint positions on the displayed rig to their solved positions. Look for `Workbench checks passed` and inspect the pose classifications.
 
 ## Credits and redistribution
 

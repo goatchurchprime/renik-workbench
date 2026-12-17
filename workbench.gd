@@ -18,8 +18,8 @@ var current_row=[]
 
 
 const Placement = preload("addons/renik/renik_placement.gd")
-const Limb = preload("addons/renik/renik_limb.gd")
-const Spine = preload("addons/renik/renik_spine.gd")
+const SolverScene = preload("res://RenIKSolver.tscn")
+var solver
 const NAMES = ["Head","LeftHand","RightHand","LeftFoot","RightFoot","Hips"]
 var sk: Skeleton3D
 var targets: Array[Node3D]
@@ -99,25 +99,25 @@ func _rest(n):
 	return sk.global_transform * sk.get_bone_global_rest(sk.find_bone(n))
 
 func _setup(a):
-	sk = Skeleton3D.new()
-	sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
-	add_child(sk)
-	sk.rotation.y = PI
+	var prepared = Skeleton3D.new()
+	prepared.rotation.y = PI
 	for i in a.parents.size():
-		sk.add_bone(a.bone_names[i])
-		sk.set_bone_parent(i,int(a.parents[i]))
+		prepared.add_bone(a.bone_names[i])
+		prepared.set_bone_parent(i,int(a.parents[i]))
 		var t = a.rest_local[i]
 		t.origin *= a.get("scale",1.0)
-		sk.set_bone_rest(i,t)
-	sk.reset_bone_poses()
+		prepared.set_bone_rest(i,t)
+	solver = SolverScene.instantiate()
+	solver.initialize(prepared)
+	prepared.free()
+	add_child(solver)
+	# Workbench-only access for tuning and inspecting the six goals.
+	sk = solver.get_node("CalculationSkeleton")
+	place = sk.get_node("Placement")
 	targets.clear()
-	offsets.clear()
 	for n in NAMES:
-		var marker = Marker3D.new()
-		marker.name = n+"Goal"
-		sk.add_child(marker)
-		marker.global_transform = _rest(n)
-		targets.append(marker)
+		targets.append(sk.get_node(n+"Goal"))
+	offsets.clear()
 	offsets.append(_rest("Head").basis)
 	for side in ["Left","Right"]:
 		var wrist = _rest(side+"Hand")
@@ -126,27 +126,6 @@ func _setup(a):
 		var f = ((idx+little)*0.5-wrist.origin).normalized()
 		var up = (little-idx).cross(f).normalized()
 		offsets.append(Basis(up.cross(-f),up,-f).inverse()*wrist.basis)
-	place = Placement.new()
-	place.armature_skeleton_path = ".."
-	place.armature_head_target = "../HeadGoal"
-	place.armature_hip_target = "../HipsGoal"
-	place.armature_left_foot_target = "../LeftFootGoal"
-	place.armature_right_foot_target = "../RightFootGoal"
-	place.enable_hip_placement = true
-	sk.add_child(place)
-	place.set_process_internal(false)
-	place.set_physics_process_internal(false)
-	var spine = Spine.new()
-	spine.head_target = targets[0]
-	spine.hip_target = targets[5]
-	sk.add_child(spine)
-	for i in 4:
-		var limb = Limb.new()
-		limb.preset = i
-		if i >= 2:
-			limb.assign_leg_defaults.call()
-		limb.target = targets[i+1]
-		sk.add_child(limb)
 
 func _vec(v):
 	return Vector3(v[0],v[1],v[2])
@@ -339,7 +318,7 @@ func _reset():
 	swing_phase=0.0
 	drive_level=0.0
 	spring_t=-1.0
-	if is_instance_valid(sk): sk.free()
+	if is_instance_valid(solver): solver.free()
 	_setup(avatar)
 	place.floor_offset=foot_y/place.left_leg_length
 	for key in values: _tune(key,values[key])
@@ -403,34 +382,29 @@ func _ankle_goal(sample,side):
 	tr.basis*=_rest(NAMES[side+3]).basis
 	return tr
 
-# Explicit input boundary. The row holds head, left wrist and right wrist
-# transforms, optionally followed by the two ankles, in recording space.
-func _write_targets(row):
-	sk.reset_bone_poses()
-	for i in 3:
-		var tr:Transform3D=row[i]
-		tr.origin*=scale_factor
-		if mode<3: tr.basis*=offsets[i]
-		targets[i].global_transform=tr
-	var tracked=[false,false]
-	for side in 2:
-		var id=side+3
-		tracked[side]=mode==0 and not demo and row[id]!=null and ankle_buttons[side].button_pressed
-		if tracked[side]:
-			targets[id].global_transform=_ankle_goal(row[id],side)
-	place.enable_left_foot_placement=not tracked[0]
-	place.enable_right_foot_placement=not tracked[1]
-	return tracked
+func _body_goal(row, index: int) -> Transform3D:
+	var tr: Transform3D = row[index]
+	tr.origin *= scale_factor
+	if mode < 3:
+		tr.basis *= offsets[index]
+	return tr
 
+func _tracked_ankle(row, side: int):
+	if mode != 0 or demo or not ankle_buttons[side].button_pressed:
+		return null
+	var sample = row[side + 3]
+	return _ankle_goal(sample, side) if sample != null else null
+
+# Convert recording or editor inputs into world-space bone goals.
 func _advance(row,dt,t,record=true):
-	var tracked=_write_targets(row)
-	# One explicit tick. Placement writes missing feet and hips, then the
-	# spine and limbs solve against the six goals on the calculation rig.
-	place.update_placement(dt)
-	place.interpolate_transforms(1.0)
-	for child in sk.get_children():
-		if child is SkeletonModifier3D: child._process_modification()
+	var head = _body_goal(row, 0)
+	var left_hand = _body_goal(row, 1)
+	var right_hand = _body_goal(row, 2)
+	var left_foot = _tracked_ankle(row, 0)
+	var right_foot = _tracked_ankle(row, 1)
+	sk = solver.solve(dt, head, left_hand, right_hand, left_foot, right_foot)
 	if not record: return
+	var tracked = [left_foot != null, right_foot != null]
 	current_row=row
 	var goals=[]
 	var actual=[]
@@ -763,7 +737,7 @@ func _marker_inputs():
 	for marker in input_markers:
 		var target=marker.global_transform.orthonormalized()
 		# Editor gizmos are at the intended physical targets. Undo the
-		# recording scale here so _write_targets can apply it exactly once.
+		# recording scale here so _body_goal can apply it exactly once.
 		target.origin/=scale_factor
 		row.append(target)
 	return row
@@ -935,6 +909,25 @@ func _check_walk():
 	assert(worst<0.001)
 	return true
 
+func _solver_snapshot():
+	var state = [place.walk_state, place.step_progress, place.left_loop_state, place.right_loop_state]
+	for goal in targets:
+		state.append(goal.global_transform)
+	for i in sk.get_bone_count():
+		state.append(sk.get_bone_pose(i))
+	return var_to_bytes(state)
+
+func _check_manual_clock():
+	_select(1)
+	_seek(2.0)
+	var before = _solver_snapshot()
+	for i in 3:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+	return (not place.is_processing_internal() and not place.is_physics_processing_internal()
+		and sk.modifier_callback_mode_process == Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
+		and before == _solver_snapshot())
+
 func _check():
 	if not _check_foot_flags():
 		push_error("Foot placement flags did not control the corresponding outputs independently")
@@ -947,6 +940,11 @@ func _check():
 		times=synthetic_times
 		demo=true
 		_switch_avatar(index)
+		if not await _check_manual_clock():
+			push_error("Solver changed between explicit calls or automatic processing was enabled")
+			get_tree().quit(1)
+			return
+		print("Rig ", index, " solver stayed idle across physics and process frames")
 		if not _check_floor():
 			get_tree().quit(1)
 			return

@@ -1,0 +1,58 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://RenIKSolver.gd" id="1_solver"]
+[ext_resource type="Script" path="res://addons/renik/renik_placement.gd" id="2_place"]
+[ext_resource type="Script" path="res://addons/renik/renik_spine.gd" id="3_spine"]
+[ext_resource type="Script" path="res://addons/renik/renik_limb.gd" id="4_limb"]
+
+[node name="RenIKSolver" type="Node3D"]
+script = ExtResource("1_solver")
+
+[node name="CalculationSkeleton" type="Skeleton3D" parent="."]
+modifier_callback_mode_process = 2
+
+[node name="HeadGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="LeftHandGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="RightHandGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="LeftFootGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="RightFootGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="HipsGoal" type="Marker3D" parent="CalculationSkeleton"]
+
+[node name="Placement" type="Node3D" parent="CalculationSkeleton"]
+script = ExtResource("2_place")
+armature_skeleton_path = NodePath("..")
+armature_head_target = NodePath("../HeadGoal")
+armature_hip_target = NodePath("../HipsGoal")
+armature_left_foot_target = NodePath("../LeftFootGoal")
+armature_right_foot_target = NodePath("../RightFootGoal")
+enable_hip_placement = true
+
+[node name="Spine" type="SkeletonModifier3D" parent="CalculationSkeleton" node_paths=PackedStringArray("head_target", "hip_target")]
+script = ExtResource("3_spine")
+head_target = NodePath("../HeadGoal")
+hip_target = NodePath("../HipsGoal")
+
+[node name="LeftArm" type="SkeletonModifier3D" parent="CalculationSkeleton" node_paths=PackedStringArray("target")]
+script = ExtResource("4_limb")
+preset = 0
+target = NodePath("../LeftHandGoal")
+
+[node name="RightArm" type="SkeletonModifier3D" parent="CalculationSkeleton" node_paths=PackedStringArray("target")]
+script = ExtResource("4_limb")
+preset = 1
+target = NodePath("../RightHandGoal")
+
+[node name="LeftLeg" type="SkeletonModifier3D" parent="CalculationSkeleton" node_paths=PackedStringArray("target")]
+script = ExtResource("4_limb")
+preset = 2
+target = NodePath("../LeftFootGoal")
+
+[node name="RightLeg" type="SkeletonModifier3D" parent="CalculationSkeleton" node_paths=PackedStringArray("target")]
+script = ExtResource("4_limb")
+preset = 3
+target = NodePath("../RightFootGoal")
